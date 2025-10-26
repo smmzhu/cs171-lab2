@@ -2,7 +2,8 @@ import argparse
 import socket
 import time
 
-from constants import CLIENT_PORT_LIST, CLIENT_IP
+from constants import CLIENT_PORT_LIST, CLIENT_IP, MASTER_PORT
+from master import establish_connections
 
 # initialize your own port and expose it
 def initialize_client():
@@ -25,7 +26,7 @@ def initialize_client():
     return s
 
 
-def establish_connections(local_socket):
+def establish_client_connections(local_socket):
     # in a round robin, connect to other clients
     # note that they may not be up yet, so do 3 retries with 1,2,4 second delays
     foreign_sockets = []
@@ -65,18 +66,31 @@ def establish_connections(local_socket):
         except socket.timeout:
             print(f"Timeout on port {LOCAL_PORT} while waiting for incoming connections.")
             break
+
     return foreign_sockets, connection_objs
+
+def establish_master_connection():
+    master_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    master_socket.connect((CLIENT_IP, MASTER_PORT))
+    print(f"Connected to master on port {MASTER_PORT}")
+    return master_socket
 
 if __name__ == "__main__":
     # Init
     local_socket = initialize_client()
 
     # Establish all necessary connections
-    foreign_sockets, connection_objs = establish_connections(local_socket)
+    client_sockets, client_connection_objs = establish_client_connections(local_socket)
+
+    # Establish master connection too
+    master_socket = establish_master_connection()
 
     #for now, run proper teardown of all socket and connection objects
-    for conn in connection_objs:
+    for conn in client_connection_objs:
         conn.close()
-    for sock in foreign_sockets:
+    for sock in client_sockets:
         sock.close()
     local_socket.close()
+    master_socket.close()
+
+    print("Client on port", LOCAL_PORT, "shutdown complete.")
