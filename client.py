@@ -17,6 +17,7 @@ def initialize_client():
 
     # spin up a server to listen on LOCAL_PORT
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind((CLIENT_IP, LOCAL_PORT))
     s.listen()
     print(f"Listening on port {LOCAL_PORT}...")
