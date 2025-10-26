@@ -1,0 +1,81 @@
+import argparse
+import socket
+import time
+
+from constants import CLIENT_PORT_LIST, CLIENT_IP
+
+# initialize your own port and expose it
+def initialize_client():
+    global LOCAL_PORT
+
+    # receive the input port with the -p flag
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-p", "--port", type=int, required=True, help="Port number for this client")
+    args = parser.parse_args()    
+    LOCAL_PORT = args.port
+    print(f"LOCAL_PORT set to {LOCAL_PORT}")
+
+    # spin up a server to listen on LOCAL_PORT
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind((CLIENT_IP, LOCAL_PORT))
+    s.listen()
+    print(f"Listening on port {LOCAL_PORT}...")
+
+    return s
+
+
+def establish_connections(local_socket):
+    # in a round robin, connect to other clients
+    # note that they may not be up yet, so do 3 retries with 1,2,4 second delays
+    foreign_sockets = []
+    connection_objs = []
+
+    backoff_times = [1, 2, 4]
+
+    # attempt to connect to all other clients
+    for port in CLIENT_PORT_LIST:
+        if port == LOCAL_PORT:
+            continue  # skip your own port
+
+        connected = False
+        for backoff in backoff_times:
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.connect((CLIENT_IP, port))
+                foreign_sockets.append(s)
+                print(f"Connected to client on port {port}")
+                connected = True
+                break
+            except ConnectionRefusedError:
+                print(f"Connection to port {port} refused, retrying in {backoff} seconds...")
+                time.sleep(backoff)
+
+        if not connected:
+            print(f"Failed to connect to client on port {port} after retries.")
+    
+    # be sure to also accept incoming connections from other clients
+    expected_connections = len(CLIENT_PORT_LIST) - 1  # excluding self
+    for _ in range(expected_connections):
+        try:
+            local_socket.settimeout(5)  # timeout to avoid hanging indefinitely
+            conn, addr = local_socket.accept()
+            connection_objs.append(conn)
+            print(f"Accepted connection from {addr} on port {LOCAL_PORT}")
+        except socket.timeout:
+            print(f"Timeout on port {LOCAL_PORT} while waiting for incoming connections.")
+            break
+    return foreign_sockets, connection_objs
+
+if __name__ == "__main__":
+    # Init
+    local_socket = initialize_client()
+
+    # Establish all necessary connections
+    foreign_sockets, connection_objs = establish_connections(local_socket)
+
+    #for now, run proper teardown of all socket and connection objects
+    for conn in connection_objs:
+        conn.close()
+    for sock in foreign_sockets:
+        sock.close()
+    local_socket.close()
