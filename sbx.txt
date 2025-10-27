@@ -1,1 +1,3 @@
-insert 3 A 3
+lookup 69 3
+dictionary 1
+dictionary 2

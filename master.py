@@ -4,10 +4,13 @@ import socket
 import argparse
 from constants import CLIENT_ID_LIST, CLIENT_PORT_LIST, MASTER_ID, MASTER_PORT, MASTER_IP
 from message import ClientMessage, MasterMessage, MasterMessageType
+import time
 
 def log(*msg):
     if DEBUG_MODE:
         print("[DEBUG on port", MASTER_PORT, "]", *msg)
+
+
 
 
 # initialize master port and expose it
@@ -86,11 +89,11 @@ def emit_to_client(client_socket: socket.socket, message: MasterMessage):
 
 def wait_for_success(client_socket: socket.socket):
     response = receive_msg(client_socket)
-    if response and response.type == MasterMessageType.RELEASE:
-        log(f"Received RELEASE from client {response.src_pid}")
+    if response and response.type == MasterMessageType.SUCCESS:
+        log(f"Received SUCCESS from client {response.src_pid}")
     else:
-        raise Exception("Expected RELEASE message from client")
-    
+        raise Exception("Expected SUCCESS message from client")
+
 def process_instruction(instruction, connections):
     command = instruction[0].lower()
     log("Processing instruction:", instruction)
@@ -116,7 +119,21 @@ def process_instruction(instruction, connections):
 
 ### MAIN INSTRUCTION HANDLERS ###
 def handle_lookup(perm: int, client_id: int, connections):
-    pass  # implement lookup logic here
+    payload = {"perm": perm}
+
+    message = MasterMessage(
+        src_pid=MASTER_ID,
+        dst_pid=client_id,
+        type=MasterMessageType.LOOKUP,
+        payload=payload
+    )
+
+    log(f"Emitting LOOKUP message to client {client_id}: {message}")
+    emit_to_client(connections[client_id], message)
+    response_msg = receive_msg(connections[client_id])
+    log(f"Finished processing LOOKUP instruction for client {client_id}")
+
+    emit_to_output_file(MasterMessageType.LOOKUP, response_msg)
 
 def handle_insert(perm: int, grade: int, client_id: int, connections):
     payload = {"perm": perm, "grade": grade}
@@ -134,7 +151,19 @@ def handle_insert(perm: int, grade: int, client_id: int, connections):
     log(f"Finished processing INSERT instruction for client {client_id}")
 
 def handle_dictionary(client_id: int, connections):
-    pass  # implement dictionary logic here
+    message = MasterMessage(
+        src_pid=MASTER_ID,
+        dst_pid=client_id,
+        type=MasterMessageType.DICTIONARY,
+        payload=None
+    )
+
+    log(f"Emitting DICTIONARY message to client {client_id}: {message}")
+    emit_to_client(connections[client_id], message)
+    response_msg = receive_msg(connections[client_id])
+    log(f"Finished processing DICTIONARY instruction for client {client_id}")
+
+    emit_to_output_file(MasterMessageType.DICTIONARY, response_msg)
 
 def emit_teardown(connections):
     for client_id, client_socket in connections.items():
@@ -148,7 +177,27 @@ def emit_teardown(connections):
         log(f"Sent TEARDOWN to client {client_id}")
 
 def wait(seconds: int):
-    pass  # implement wait logic here
+    time.sleep(seconds)
+
+def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
+    if messageType == MasterMessageType.LOOKUP:
+        # example formatting: LOOKUP <3, A>
+        # 3 is the perm, A is the grade
+        perm = message.payload["perm"]
+        grade = message.payload["grade"]
+        with open("output.txt", "a") as f:
+            f.write(f"LOOKUP <{perm}, {grade}>\n")
+        
+    elif messageType == MasterMessageType.DICTIONARY:
+        # example formatting: {(3, A), (1, B)}
+        dictionary = message.payload["dict"]  # assuming payload is a dict of perm: grade
+        output_string = "{"
+        for k, v in dictionary.items():
+            output_string += f"({k}, {v}), "
+        output_string = output_string.rstrip(", ")  # remove trailing comma and space
+        output_string += "}\n"
+        with open("output.txt", "a") as f:
+            f.write(output_string)
 
 if __name__ == "__main__":
     # Init

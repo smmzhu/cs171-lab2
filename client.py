@@ -6,7 +6,7 @@ import time
 import select
 
 from constants import CLIENT_PORT_LIST, CLIENT_IP, MASTER_PORT, MASTER_ID
-from message import ClientMessage, MasterMessage, MasterMessageType
+from message import ClientMessage, MasterMessage, ClientMessageType, MasterMessageType
 
 def log(*msg):
     if DEBUG_MODE:
@@ -128,11 +128,8 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list):
     while True:
         read_sockets, _, _ = select.select(sockets_list, [], [])
 
-        log("Message received on one of the sockets.")
         for notified_socket in read_sockets:
             message = receive_msg(notified_socket)
-
-            log("Messaged removed from buffer.")
 
             if message is None:
                 log("Connection closed by the other side.")
@@ -140,24 +137,30 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list):
                 notified_socket.close()
                 continue
 
-            # TODO: remove later
-            # for now, just emit back a release message to master
-            if isinstance(message, MasterMessage) and message.type in (MasterMessageType.REGISTER, MasterMessageType.INSERT, MasterMessageType.LOOKUP):
-                log(f"Received MasterMessage from {message.src_pid} of type {message.type}")
-                # Example: emit a RELEASE message back to master
-                release_message = MasterMessage(
-                    src_pid=CLIENT_ID,
-                    dst_pid=MASTER_ID,
-                    type=MasterMessageType.RELEASE,
-                    payload=None
-                )
-                emit_to_master(master_socket, release_message)
-                log(f"Emitted RELEASE message to master from client {CLIENT_ID}")
-
-            # Here you can add logic to handle different types of messages
-            # For example, if it's a MasterMessage of type TEARDOWN, you might want to exit
-            elif isinstance(message, MasterMessage) and message.type == MasterMessageType.TEARDOWN:
-                return
+            if isinstance(message, MasterMessage):
+                if message.type == MasterMessageType.LOOKUP:
+                    handle_master_lookup(master_socket, message)
+                elif message.type == MasterMessageType.INSERT:
+                    handle_master_insert(master_socket, message)
+                elif message.type == MasterMessageType.DICTIONARY:
+                    handle_master_dictionary(master_socket)
+                elif message.type == MasterMessageType.TEARDOWN:
+                    log("Received TEARDOWN from master. Exiting listener loop.")
+                    return
+                else:
+                    log("Unknown MasterMessage type received.")
+                    raise Exception("Unknown MasterMessage type received: " + str(message.type))
+            elif isinstance(message, ClientMessage):
+                if message.type == ClientMessageType.REQUEST:
+                    handle_client_request()
+                elif message.type == ClientMessageType.ERROR:
+                    log("Received ERROR from client:", message.payload)
+                    raise Exception("Client reported error: " + str(message.payload))
+                elif message.type == ClientMessageType.INSERT:
+                    handle_client_insert()
+                else:
+                    log("Unknown ClientMessage type received.")
+                    raise Exception("Unknown ClientMessage type received: " + str(message.type))
             else:
                 log("Unknown message type received.")
                 raise Exception("Unknown message type received: " + str(message))
@@ -172,18 +175,57 @@ def emit_register(master_socket: socket.socket):
     )
     emit_to_master(master_socket, message)
 
-def emit_release_to_master(master_socket: socket.socket):
+## Master handlers ##
+def handle_master_lookup(master_socket: socket.socket, message: MasterMessage):
+    global local_dict
+    
+    payload = {"perm": message.payload["perm"], "grade": local_dict.get(message.payload["perm"], None)}
+    reply_message = MasterMessage(
+        src_pid=CLIENT_ID,
+        dst_pid=MASTER_ID,
+        type=MasterMessageType.LOOKUP,
+        payload=payload
+    )
+    emit_to_master(master_socket, reply_message)
+
+def handle_master_insert(master_socket: socket.socket, message: MasterMessage):
+    pass
+
+def handle_master_dictionary(master_socket: socket.socket):
+    global local_dict
+
+    payload = {"dict": local_dict}
     message = MasterMessage(
         src_pid=CLIENT_ID,
         dst_pid=MASTER_ID,
-        type=MasterMessageType.RELEASE,
+        type=MasterMessageType.DICTIONARY,
+        payload=payload
+    )
+    emit_to_master(master_socket, message)
+
+## Client handlers ##
+def handle_client_request():
+    pass  # implement client request handling logic here
+
+def handle_client_insert():
+    pass  # implement client insert handling logic here
+
+def emit_success_to_master(master_socket: socket.socket):
+    message = MasterMessage(
+        src_pid=CLIENT_ID,
+        dst_pid=MASTER_ID,
+        type=MasterMessageType.SUCCESS,
         payload=None
     )
     emit_to_master(master_socket, message)
 
 if __name__ == "__main__":
+    global local_dict
+    #TODO: add lamport clock support
+
     # Init
     local_socket = initialize_client()
+    local_dict = {69: "A+", 42: "B", 7: "C"}  # example local dictionary
 
     # Establish all necessary connections
     # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol

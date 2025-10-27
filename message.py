@@ -2,11 +2,10 @@ from enum import Enum
 
 class ClientMessageType(Enum):
     REQUEST = 1
-    RESPONSE = 2
-    ERROR = 3
-    INSERT = 4
-    SUCCESS = 5
-    REGISTER = 6
+    REPLY = 2
+    INSERT = 3
+    SUCCESS = 4
+    REGISTER = 5
 
 class ClientMessage:
     def __init__(self, 
@@ -28,7 +27,7 @@ class MasterMessageType(Enum):
     DICTIONARY = 3
     WAIT = 4 # LOL this one is useless
     REGISTER = 5 # without register client ids, master cannot track clients
-    RELEASE = 6 # this is synonymous with success, but it keeps the idiomatic symmetry
+    SUCCESS = 6
     TEARDOWN = 7
 
 class MasterMessage:
