@@ -6,6 +6,7 @@ class ClientMessageType(Enum):
     ERROR = 3
     INSERT = 4
     SUCCESS = 5
+    REGISTER = 6
 
 class ClientMessage:
     def __init__(self, 
@@ -26,7 +27,8 @@ class MasterMessageType(Enum):
     INSERT = 2
     DICTIONARY = 3
     WAIT = 4
-    TEARDOWN = 5
+    REGISTER = 5 # without register client ids, master cannot track clients
+    TEARDOWN = 6
 
 class MasterMessage:
     def __init__(self, 
