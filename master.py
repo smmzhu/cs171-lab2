@@ -1,16 +1,29 @@
 import socket
+import argparse
 from constants import CLIENT_PORT_LIST, MASTER_PORT, MASTER_IP
+
+def log(*msg):
+    if DEBUG_MODE:
+        print("[DEBUG]", *msg)
+
 
 # initialize master port and expose it
 def initialize_master():
-    print(f"MASTER_PORT set to {MASTER_PORT}")
+    global DEBUG_MODE
+    
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--debug", action="store_true", help="Enable debug logging")
+
+    args = parser.parse_args()
+    DEBUG_MODE = args.debug
+    log(f"MASTER_PORT set to {MASTER_PORT}")
 
     # spin up a server to listen on MASTER_PORT
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind((MASTER_IP, MASTER_PORT))
     s.listen()
-    print(f"Master listening on port {MASTER_PORT}...")
+    log(f"Master listening on port {MASTER_PORT}...")
 
     return s
 
@@ -23,7 +36,7 @@ def establish_connections(master_socket):
     for _ in range(expected_connections):
         conn, addr = master_socket.accept()
         connection_objs.append(conn)
-        print(f"Accepted connection from {addr} on master port {MASTER_PORT}")
+        log(f"Accepted connection from {addr} on master port {MASTER_PORT}")
 
     return connection_objs
 
@@ -34,9 +47,12 @@ if __name__ == "__main__":
     # Establish all necessary connections
     connections = establish_connections(master_socket)
 
+    # Print saying all connections established
+    print("All client connections established with master.")
+    
     # for now, just tear down after establishing connections
     for conn in connections:
         conn.close()
     master_socket.close()
 
-    print("Master shutdown complete.")
+    log("Master shutdown complete.")
