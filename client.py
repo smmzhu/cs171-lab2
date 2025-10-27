@@ -3,13 +3,14 @@ import pickle
 import socket
 import struct
 import time
+import select
 
 from constants import CLIENT_PORT_LIST, CLIENT_IP, MASTER_PORT, MASTER_ID
 from message import ClientMessage, MasterMessage, MasterMessageType
 
 def log(*msg):
     if DEBUG_MODE:
-        print("[DEBUG]", *msg)
+        print(f"[DEBUG on port {LOCAL_PORT}]", *msg)
     
 # initialize your own port and expose it
 def initialize_client():
@@ -96,7 +97,70 @@ def emit_to_client(client_socket: socket.socket, message: ClientMessage):
     msg_len = struct.pack('!I', len(pickled_message))
     client_socket.sendall(msg_len + pickled_message)
 
+# utility function to receive a complete message
+def recvall(sock: socket.socket, n: int):
+    data = bytearray()
+    while len(data) < n:
+        packet = sock.recv(n - len(data))
+        if not packet:
+            return None
+        data.extend(packet)
+    return data
+
+def receive_msg(sock: socket.socket):
+    # First, read the length of the incoming message (4 bytes)
+    raw_msglen = recvall(sock, 4)
+    if not raw_msglen:
+        return None
+    msglen = struct.unpack('!I', raw_msglen)[0]
+    # Now read the actual message data
+    data = recvall(sock, msglen)
+    return pickle.loads(data)
+
+
+
 ### MAIN INSTRUCTION EMITTER ###
+
+# This controls all the emission and reception of messages
+def main_listener_loop(master_socket: socket.socket, client_sockets: list):
+    sockets_list = [master_socket] + client_sockets
+
+    while True:
+        read_sockets, _, _ = select.select(sockets_list, [], [])
+
+        log("Message received on one of the sockets.")
+        for notified_socket in read_sockets:
+            message = receive_msg(notified_socket)
+
+            log("Messaged removed from buffer.")
+
+            if message is None:
+                log("Connection closed by the other side.")
+                sockets_list.remove(notified_socket)
+                notified_socket.close()
+                continue
+
+            # TODO: remove later
+            # for now, just emit back a release message to master
+            if isinstance(message, MasterMessage) and message.type in (MasterMessageType.REGISTER, MasterMessageType.INSERT, MasterMessageType.LOOKUP):
+                log(f"Received MasterMessage from {message.src_pid} of type {message.type}")
+                # Example: emit a RELEASE message back to master
+                release_message = MasterMessage(
+                    src_pid=CLIENT_ID,
+                    dst_pid=MASTER_ID,
+                    type=MasterMessageType.RELEASE,
+                    payload=None
+                )
+                emit_to_master(master_socket, release_message)
+                log(f"Emitted RELEASE message to master from client {CLIENT_ID}")
+
+            # Here you can add logic to handle different types of messages
+            # For example, if it's a MasterMessage of type TEARDOWN, you might want to exit
+            elif isinstance(message, MasterMessage) and message.type == MasterMessageType.TEARDOWN:
+                return
+            else:
+                log("Unknown message type received.")
+                raise Exception("Unknown message type received: " + str(message))
 
 # Upon startup, emit a register message to master
 def emit_register(master_socket: socket.socket):
@@ -108,11 +172,21 @@ def emit_register(master_socket: socket.socket):
     )
     emit_to_master(master_socket, message)
 
+def emit_release_to_master(master_socket: socket.socket):
+    message = MasterMessage(
+        src_pid=CLIENT_ID,
+        dst_pid=MASTER_ID,
+        type=MasterMessageType.RELEASE,
+        payload=None
+    )
+    emit_to_master(master_socket, message)
+
 if __name__ == "__main__":
     # Init
     local_socket = initialize_client()
 
     # Establish all necessary connections
+    # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol
     client_sockets, client_connection_objs = establish_client_connections(local_socket)
 
     # Establish master connection too
@@ -122,7 +196,11 @@ if __name__ == "__main__":
     # Print saying all connections established
     print("All connections established on port", LOCAL_PORT, "with id:", CLIENT_ID)
 
+    # Enter main listener loop
+    main_listener_loop(master_socket, client_sockets)
+
     #for now, run proper teardown of all socket and connection objects
+    print("Tearing down client on port", LOCAL_PORT)
     for conn in client_connection_objs:
         conn.close()
     for sock in client_sockets:

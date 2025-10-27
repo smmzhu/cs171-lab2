@@ -2,11 +2,12 @@ import pickle
 import struct
 import socket
 import argparse
-from constants import CLIENT_ID_LIST, CLIENT_PORT_LIST, MASTER_PORT, MASTER_IP
+from constants import CLIENT_ID_LIST, CLIENT_PORT_LIST, MASTER_ID, MASTER_PORT, MASTER_IP
+from message import ClientMessage, MasterMessage, MasterMessageType
 
 def log(*msg):
     if DEBUG_MODE:
-        print("[DEBUG]", *msg)
+        print("[DEBUG on port", MASTER_PORT, "]", *msg)
 
 
 # initialize master port and expose it
@@ -72,19 +73,79 @@ def receive_msg(sock: socket.socket):
     if not raw_msglen:
         return None
     msglen = struct.unpack('!I', raw_msglen)[0]
+    
     # Now read the actual message data
     data = recvall(sock, msglen)
+
     return pickle.loads(data)
+
+def emit_to_client(client_socket: socket.socket, message: MasterMessage):
+    pickled_message = pickle.dumps(message)
+    msg_len = struct.pack('!I', len(pickled_message))
+    client_socket.sendall(msg_len + pickled_message)
+
+def wait_for_success(client_socket: socket.socket):
+    response = receive_msg(client_socket)
+    if response and response.type == MasterMessageType.RELEASE:
+        log(f"Received RELEASE from client {response.src_pid}")
+    else:
+        raise Exception("Expected RELEASE message from client")
+    
+def process_instruction(instruction, connections):
+    command = instruction[0].lower()
+    log("Processing instruction:", instruction)
+    if command == "lookup":
+        perm = int(instruction[1])
+        client_id = int(instruction[2])
+        handle_lookup(perm, client_id, connections)
+    elif command == "insert":
+        perm = int(instruction[1])
+        grade = str(instruction[2]) # TODO: they may change grade to int later
+        client_id = int(instruction[3])
+        handle_insert(perm, grade, client_id, connections)
+    elif command == "dictionary":
+        client_id = int(instruction[1])
+        handle_dictionary(client_id, connections)
+    elif command == "wait":
+        seconds = int(instruction[1])
+        wait(seconds)
+    else:
+        print(f"Unknown instruction: {instruction}")
+        raise Exception("Unknown instruction")
+
 
 ### MAIN INSTRUCTION HANDLERS ###
 def handle_lookup(perm: int, client_id: int, connections):
     pass  # implement lookup logic here
 
 def handle_insert(perm: int, grade: int, client_id: int, connections):
-    pass  # implement insert logic here
+    payload = {"perm": perm, "grade": grade}
+
+    message = MasterMessage(
+        src_pid=MASTER_ID,
+        dst_pid=client_id,
+        type=MasterMessageType.INSERT,
+        payload=payload
+    )
+
+    log(f"Emitting INSERT message to client {client_id}: {message}")
+    emit_to_client(connections[client_id], message)
+    wait_for_success(connections[client_id])
+    log(f"Finished processing INSERT instruction for client {client_id}")
 
 def handle_dictionary(client_id: int, connections):
     pass  # implement dictionary logic here
+
+def emit_teardown(connections):
+    for client_id, client_socket in connections.items():
+        message = MasterMessage(
+            src_pid=MASTER_ID,
+            dst_pid=client_id,
+            type=MasterMessageType.TEARDOWN,
+            payload=None
+        )
+        emit_to_client(client_socket, message)
+        log(f"Sent TEARDOWN to client {client_id}")
 
 def wait(seconds: int):
     pass  # implement wait logic here
@@ -92,7 +153,7 @@ def wait(seconds: int):
 if __name__ == "__main__":
     # Init
     master_socket = initialize_master()
-    instructions = parse_from_file("testinput.txt")
+    instructions = parse_from_file("sbx.txt")
 
     # Establish all necessary connections
     connections = establish_connections(master_socket)
@@ -106,27 +167,11 @@ if __name__ == "__main__":
     print("All client connections established with master.\n")
 
     # main loop to process instructions
-    for instr in instructions:
-        command = instr[0].lower()
-        if command == "lookup":
-            perm = int(instr[1])
-            client_id = int(instr[2])
-            handle_lookup(perm, client_id, connections)
-        elif command == "insert":
-            perm = int(instr[1])
-            grade = str(instr[2]) # TODO: they may change grade to int later
-            client_id = int(instr[3])
-            handle_insert(perm, grade, client_id, connections)
-        elif command == "dictionary":
-            client_id = int(instr[1])
-            handle_dictionary(client_id, connections)
-        elif command == "wait":
-            seconds = int(instr[1])
-            wait(seconds)
-        else:
-            log(f"Unknown instruction: {instr}")
+    for instruction in instructions:
+        process_instruction(instruction, connections)
 
     # TEARDOWN
+    emit_teardown(connections)
     for conn in connections.values():
         conn.close()
     master_socket.close()

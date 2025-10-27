@@ -26,9 +26,10 @@ class MasterMessageType(Enum):
     LOOKUP = 1
     INSERT = 2
     DICTIONARY = 3
-    WAIT = 4
+    WAIT = 4 # LOL this one is useless
     REGISTER = 5 # without register client ids, master cannot track clients
-    TEARDOWN = 6
+    RELEASE = 6 # this is synonymous with success, but it keeps the idiomatic symmetry
+    TEARDOWN = 7
 
 class MasterMessage:
     def __init__(self, 
