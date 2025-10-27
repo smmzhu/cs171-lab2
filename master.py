@@ -30,12 +30,12 @@ def initialize_master():
 # similar to client.py's establish_connections, but for master
 def establish_connections(master_socket):
     # serve to all clients
-    connection_objs = []
+    connection_objs = {}
 
     expected_connections = len(CLIENT_PORT_LIST)
     for _ in range(expected_connections):
         conn, addr = master_socket.accept()
-        connection_objs.append(conn)
+        connection_objs[addr] = conn
         log(f"Accepted connection from {addr} on master port {MASTER_PORT}")
 
     return connection_objs
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     print("All client connections established with master.")
     
     # for now, just tear down after establishing connections
-    for conn in connections:
+    for conn in connections.values():
         conn.close()
     master_socket.close()
 

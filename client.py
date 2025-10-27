@@ -35,8 +35,8 @@ def initialize_client():
 def establish_client_connections(local_socket):
     # in a round robin, connect to other clients
     # note that they may not be up yet, so do 3 retries with 1,2,4 second delays
-    foreign_sockets = []
-    connection_objs = []
+    foreign_sockets = {}
+    connection_objs = {}
 
     backoff_times = [1, 2, 4]
 
@@ -50,7 +50,7 @@ def establish_client_connections(local_socket):
             try:
                 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 s.connect((CLIENT_IP, port))
-                foreign_sockets.append(s)
+                foreign_sockets[port] = s
                 log(f"Connected to client on port {port}")
                 connected = True
                 break
@@ -67,7 +67,7 @@ def establish_client_connections(local_socket):
         try:
             local_socket.settimeout(5)  # timeout to avoid hanging indefinitely
             conn, addr = local_socket.accept()
-            connection_objs.append(conn)
+            connection_objs[addr] = conn
             log(f"Accepted connection from {addr} on port {LOCAL_PORT}")
         except socket.timeout:
             log(f"Timeout on port {LOCAL_PORT} while waiting for incoming connections.")
@@ -95,9 +95,9 @@ if __name__ == "__main__":
     print("All connections established on port", LOCAL_PORT)
 
     #for now, run proper teardown of all socket and connection objects
-    for conn in client_connection_objs:
+    for conn in client_connection_objs.values():
         conn.close()
-    for sock in client_sockets:
+    for sock in client_sockets.values():
         sock.close()
     local_socket.close()
     master_socket.close()
