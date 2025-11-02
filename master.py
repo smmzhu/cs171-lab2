@@ -148,6 +148,7 @@ def handle_insert(perm: int, grade: int, client_id: int, connections):
     log(f"Emitting INSERT message to client {client_id}: {message}")
     emit_to_client(connections[client_id], message)
     wait_for_success(connections[client_id])
+    emit_to_output_file(MasterMessageType.INSERT, message)
     log(f"Finished processing INSERT instruction for client {client_id}")
 
 def handle_dictionary(client_id: int, connections):
@@ -198,6 +199,15 @@ def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
         output_string += "}\n"
         with open("output.txt", "a") as f:
             f.write(output_string)
+            f.write("\n")
+    elif messageType == MasterMessageType.INSERT:
+        # example formatting: SUCCESS <insert 3 A 3>
+        perm = message.payload["perm"]
+        grade = message.payload["grade"]
+        with open("output.txt", "a") as f:
+            f.write(f"SUCCESS <insert {perm} {grade}>\n")
+    else:
+        raise Exception("emit_to_output_file called with unsupported messageType: " + str(messageType))
 
 if __name__ == "__main__":
     # Init

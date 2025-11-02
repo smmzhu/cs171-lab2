@@ -5,7 +5,7 @@ import struct
 import time
 import select
 
-from constants import CLIENT_PORT_LIST, CLIENT_IP, MASTER_PORT, MASTER_ID
+from constants import CLIENT_PORT_LIST, CLIENT_IP, CLIENT_PORT_TO_ID, MASTER_PORT, MASTER_ID
 from message import ClientMessage, MasterMessage, ClientMessageType, MasterMessageType
 
 def log(*msg):
@@ -122,8 +122,8 @@ def receive_msg(sock: socket.socket):
 ### MAIN INSTRUCTION EMITTER ###
 
 # This controls all the emission and reception of messages
-def main_listener_loop(master_socket: socket.socket, client_sockets: list):
-    sockets_list = [master_socket] + client_sockets
+def main_listener_loop(master_socket: socket.socket, client_sockets: list, client_connection_objs: list):
+    sockets_list = [master_socket] + client_connection_objs
 
     while True:
         read_sockets, _, _ = select.select(sockets_list, [], [])
@@ -141,7 +141,7 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list):
                 if message.type == MasterMessageType.LOOKUP:
                     handle_master_lookup(master_socket, message)
                 elif message.type == MasterMessageType.INSERT:
-                    handle_master_insert(master_socket, message)
+                    handle_master_insert(master_socket, client_sockets, message)
                 elif message.type == MasterMessageType.DICTIONARY:
                     handle_master_dictionary(master_socket)
                 elif message.type == MasterMessageType.TEARDOWN:
@@ -151,13 +151,11 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list):
                     log("Unknown MasterMessage type received.")
                     raise Exception("Unknown MasterMessage type received: " + str(message.type))
             elif isinstance(message, ClientMessage):
+                log(" are you reaching here?")
                 if message.type == ClientMessageType.REQUEST:
                     handle_client_request()
-                elif message.type == ClientMessageType.ERROR:
-                    log("Received ERROR from client:", message.payload)
-                    raise Exception("Client reported error: " + str(message.payload))
                 elif message.type == ClientMessageType.INSERT:
-                    handle_client_insert()
+                    handle_client_insert(notified_socket, message)
                 else:
                     log("Unknown ClientMessage type received.")
                     raise Exception("Unknown ClientMessage type received: " + str(message.type))
@@ -188,8 +186,40 @@ def handle_master_lookup(master_socket: socket.socket, message: MasterMessage):
     )
     emit_to_master(master_socket, reply_message)
 
-def handle_master_insert(master_socket: socket.socket, message: MasterMessage):
-    pass
+def handle_master_insert(master_socket: socket.socket, client_sockets: list, message: MasterMessage):
+    # 1. blast all other clients with REQUEST message
+    # 2. wait for REPLY from all other clients
+    # 3. blast inserts to all clients (also insert locally)
+    # 4. wait for success from all clients
+    # 5. emit release to master
+
+    # LOL due to synchronicity, the new paradigm will be:
+    # 1. blast insert to all clients (also insert locally)
+    # 2. wait for success from all clients
+    # 3. emit success to master
+    global local_dict
+    perm = message.payload["perm"]
+    grade = message.payload["grade"]
+
+    # 1. blast insert to all clients (also insert locally)
+    local_dict[perm] = grade
+    for client_socket in client_sockets:
+        emit_to_client(client_socket, ClientMessage(
+            src_pid=CLIENT_ID,
+            dst_pid=CLIENT_PORT_TO_ID[client_socket.getpeername()[1]],
+            type=ClientMessageType.INSERT,
+            payload={"perm": perm, "grade": grade}
+        ))
+
+    # 2. wait for success from all clients
+    for client_socket in client_sockets:
+        message = receive_msg(client_socket)
+        if message is None or message.type != ClientMessageType.SUCCESS:
+            log("Failed to insert grade for", perm)
+            return
+
+    # 3. emit success to master
+    emit_success_to_master(master_socket)
 
 def handle_master_dictionary(master_socket: socket.socket):
     global local_dict
@@ -207,8 +237,23 @@ def handle_master_dictionary(master_socket: socket.socket):
 def handle_client_request():
     pass  # implement client request handling logic here
 
-def handle_client_insert():
-    pass  # implement client insert handling logic here
+def handle_client_insert(notified_socket: socket.socket, message: ClientMessage):
+    # update the local dict and emit success back
+    global local_dict
+    perm = message.payload["perm"]
+    grade = message.payload["grade"]
+    local_dict[perm] = grade
+    log(f"Inserted grade for perm {perm}: {grade}")
+    emit_success_to_client(notified_socket)
+
+def emit_success_to_client(client_socket: socket.socket):
+    message = ClientMessage(
+        src_pid=CLIENT_ID,
+        dst_pid=client_socket.getpeername()[1],
+        type=ClientMessageType.SUCCESS,
+        payload=None
+    )
+    emit_to_client(client_socket, message)
 
 def emit_success_to_master(master_socket: socket.socket):
     message = MasterMessage(
@@ -225,10 +270,11 @@ if __name__ == "__main__":
 
     # Init
     local_socket = initialize_client()
-    local_dict = {69: "A+", 42: "B", 7: "C"}  # example local dictionary
+    local_dict = {}
 
     # Establish all necessary connections
     # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol
+    # update: connection_objs receive, client_sockets emit
     client_sockets, client_connection_objs = establish_client_connections(local_socket)
 
     # Establish master connection too
@@ -239,7 +285,7 @@ if __name__ == "__main__":
     print("All connections established on port", LOCAL_PORT, "with id:", CLIENT_ID)
 
     # Enter main listener loop
-    main_listener_loop(master_socket, client_sockets)
+    main_listener_loop(master_socket, client_sockets, client_connection_objs)
 
     #for now, run proper teardown of all socket and connection objects
     print("Tearing down client on port", LOCAL_PORT)
