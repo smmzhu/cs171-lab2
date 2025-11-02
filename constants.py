@@ -1,3 +1,5 @@
+import os
+
 CLIENT_IP = "127.0.0.1"
 CLIENT_ID_1 = 1
 CLIENT_ID_2 = 2
@@ -8,9 +10,10 @@ CLIENT_ID_LIST = [
     CLIENT_ID_3
 ]
 
-CLIENT_1_PORT = 5001
-CLIENT_2_PORT = 5002
-CLIENT_3_PORT = 5003
+
+CLIENT_1_PORT = int(os.environ.get("PORT1", 5001))
+CLIENT_2_PORT = int(os.environ.get("PORT2", 5002))
+CLIENT_3_PORT = int(os.environ.get("PORT3", 5003))
 CLIENT_PORT_LIST = [
     CLIENT_1_PORT,
     CLIENT_2_PORT,
@@ -32,6 +35,6 @@ CLIENT_PORT_TO_ID = {
 
 MASTER_ID = 0
 MASTER_IP = "127.0.0.1"
-MASTER_PORT = 6000
+MASTER_PORT = int(os.environ.get("PORT_MASTER", 5004))
 
 OUTPUT_FILE = "output.txt"

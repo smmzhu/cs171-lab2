@@ -19,17 +19,18 @@ def initialize_master():
     
     parser = argparse.ArgumentParser()
     parser.add_argument("-d", "--debug", action="store_true", help="Enable debug logging")
+    parser.add_argument("-p", "--port", type=int, default=MASTER_PORT, help="Set the master port")
 
     args = parser.parse_args()
     DEBUG_MODE = args.debug
-    log(f"MASTER_PORT set to {MASTER_PORT}")
+    log(f"MASTER_PORT set to {args.port}")
 
     # spin up a server to listen on MASTER_PORT
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind((MASTER_IP, MASTER_PORT))
+    s.bind((MASTER_IP, args.port))
     s.listen()
-    log(f"Master listening on port {MASTER_PORT}...")
+    log(f"Master listening on port {args.port}...")
 
     return s
 
@@ -199,7 +200,7 @@ def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
         output_string += "}\n"
         with open("output.txt", "a") as f:
             f.write(output_string)
-            f.write("\n")
+            
     elif messageType == MasterMessageType.INSERT:
         # example formatting: SUCCESS <insert 3 A 3>
         perm = message.payload["perm"]
@@ -212,7 +213,7 @@ def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
 if __name__ == "__main__":
     # Init
     master_socket = initialize_master()
-    instructions = parse_from_file("sbx.txt")
+    instructions = parse_from_file("input.txt")
 
     # Establish all necessary connections
     connections = establish_connections(master_socket)
