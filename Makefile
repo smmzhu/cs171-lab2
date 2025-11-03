@@ -12,7 +12,6 @@ master_file: master.py
 	python3 master.py &
 
 # these jits are stupid and this is their entry point
-# this is identical to run
 run_clients: master_file clients
 	@echo "Run completed."
 

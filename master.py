@@ -12,7 +12,6 @@ def log(*msg):
 
 
 
-
 # initialize master port and expose it
 def initialize_master():
     global DEBUG_MODE
@@ -31,6 +30,10 @@ def initialize_master():
     s.bind((MASTER_IP, args.port))
     s.listen()
     log(f"Master listening on port {args.port}...")
+
+    # one more thing: make sure output.txt is empty at start
+    with open("output.txt", "w") as f:
+        f.write("")
 
     return s
 
@@ -191,22 +194,23 @@ def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
             f.write(f"LOOKUP <{perm}, {grade}>\n")
         
     elif messageType == MasterMessageType.DICTIONARY:
-        # example formatting: {(3, A), (1, B)}
+        # example formatting: "{'3': 'a', '1': 'b'}"
         dictionary = message.payload["dict"]  # assuming payload is a dict of perm: grade
         output_string = "{"
         for k, v in dictionary.items():
-            output_string += f"({k}, {v}), "
+            output_string += f"'{k}': '{v}', "
         output_string = output_string.rstrip(", ")  # remove trailing comma and space
         output_string += "}\n"
         with open("output.txt", "a") as f:
             f.write(output_string)
-            
+
     elif messageType == MasterMessageType.INSERT:
         # example formatting: SUCCESS <insert 3 A 3>
         perm = message.payload["perm"]
         grade = message.payload["grade"]
+        receiving_pid = message.dst_pid
         with open("output.txt", "a") as f:
-            f.write(f"SUCCESS <insert {perm} {grade}>\n")
+            f.write(f"SUCCESS <insert {perm} {grade} {receiving_pid}>\n")
     else:
         raise Exception("emit_to_output_file called with unsupported messageType: " + str(messageType))
 
