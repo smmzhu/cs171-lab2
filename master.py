@@ -116,9 +116,14 @@ def process_instruction(instruction, connections):
     elif command == "wait":
         seconds = int(instruction[1])
         wait(seconds)
+    elif command == "input":
+        # these fuckers dont know how to format their test cases
+        # so theres a one-off instruction that does nothing
+        # ignore it 
+        return
     else:
         print(f"Unknown instruction: {instruction}")
-        raise Exception("Unknown instruction")
+        raise Exception("Unknown instruction: " + str(instruction))
 
 
 ### MAIN INSTRUCTION HANDLERS ###
@@ -215,29 +220,39 @@ def emit_to_output_file(messageType: MasterMessageType, message: MasterMessage):
         raise Exception("emit_to_output_file called with unsupported messageType: " + str(messageType))
 
 if __name__ == "__main__":
-    # Init
-    master_socket = initialize_master()
-    instructions = parse_from_file("input.txt")
+    try:
+    
+        # Init
+        master_socket = initialize_master()
+        instructions = parse_from_file("input.txt")
 
-    # Establish all necessary connections
-    connections = establish_connections(master_socket)
-    temp = {}
-    for conn in connections:
-        message = receive_msg(conn)
-        temp[message.src_pid] = conn
-    connections = temp # map client_id to connection object
+        # Establish all necessary connections
+        connections = establish_connections(master_socket)
+        temp = {}
+        for conn in connections:
+            message = receive_msg(conn)
+            temp[message.src_pid] = conn
+        connections = temp # map client_id to connection object
 
-    # Print saying all connections established
-    print("All client connections established with master.\n")
+        # Print saying all connections established
+        print("All client connections established with master.\n")
 
-    # main loop to process instructions
-    for instruction in instructions:
-        process_instruction(instruction, connections)
+        # main loop to process instructions
+        for instruction in instructions:
+            process_instruction(instruction, connections)
 
-    # TEARDOWN
-    emit_teardown(connections)
-    for conn in connections.values():
-        conn.close()
-    master_socket.close()
+        # TEARDOWN
+        emit_teardown(connections)
+        for conn in connections.values():
+            conn.close()
+        master_socket.close()
 
-    log("Master shutdown complete.")
+        log("Master shutdown complete.")
+    except Exception as e:
+        inputDump = ""
+        with open("input.txt", "r") as f:
+            inputDump = f.read()
+        with open(f"output.txt", "a") as f:
+            f.write(f"Master encountered an error: {e}\n")
+            f.write(f"Input that caused the error: {inputDump}\n")
+        log("Master encountered an error:", e)

@@ -136,7 +136,7 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list, clien
                 sockets_list.remove(notified_socket)
                 notified_socket.close()
                 continue
-
+        
             if isinstance(message, MasterMessage):
                 if message.type == MasterMessageType.LOOKUP:
                     handle_master_lookup(master_socket, message)
@@ -151,7 +151,6 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list, clien
                     log("Unknown MasterMessage type received.")
                     raise Exception("Unknown MasterMessage type received: " + str(message.type))
             elif isinstance(message, ClientMessage):
-                log(" are you reaching here?")
                 if message.type == ClientMessageType.REQUEST:
                     handle_client_request()
                 elif message.type == ClientMessageType.INSERT:
@@ -193,6 +192,7 @@ def handle_master_insert(master_socket: socket.socket, client_sockets: list, mes
     # 4. wait for success from all clients
     # 5. emit release to master
 
+    # FUCK that i wrote a simplified solution
     # LOL due to synchronicity, the new paradigm will be:
     # 1. blast insert to all clients (also insert locally)
     # 2. wait for success from all clients
@@ -265,35 +265,40 @@ def emit_success_to_master(master_socket: socket.socket):
     emit_to_master(master_socket, message)
 
 if __name__ == "__main__":
-    global local_dict
-    #TODO: add lamport clock support
+    try:
+        global local_dict
+        #TODO: add lamport clock support
 
-    # Init
-    local_socket = initialize_client()
-    local_dict = {}
+        # Init
+        local_socket = initialize_client()
+        local_dict = {}
 
-    # Establish all necessary connections
-    # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol
-    # update: connection_objs receive, client_sockets emit
-    client_sockets, client_connection_objs = establish_client_connections(local_socket)
+        # Establish all necessary connections
+        # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol
+        # update: connection_objs receive, client_sockets emit
+        client_sockets, client_connection_objs = establish_client_connections(local_socket)
 
-    # Establish master connection too
-    master_socket = establish_master_connection()
-    emit_register(master_socket)
+        # Establish master connection too
+        master_socket = establish_master_connection()
+        emit_register(master_socket)
 
-    # Print saying all connections established
-    print("All connections established on port", LOCAL_PORT, "with id:", CLIENT_ID)
+        # Print saying all connections established
+        print("All connections established on port", LOCAL_PORT, "with id:", CLIENT_ID)
 
-    # Enter main listener loop
-    main_listener_loop(master_socket, client_sockets, client_connection_objs)
+        # Enter main listener loop
+        main_listener_loop(master_socket, client_sockets, client_connection_objs)
 
-    #for now, run proper teardown of all socket and connection objects
-    print("Tearing down client on port", LOCAL_PORT)
-    for conn in client_connection_objs:
-        conn.close()
-    for sock in client_sockets:
-        sock.close()
-    local_socket.close()
-    master_socket.close()
+        #for now, run proper teardown of all socket and connection objects
+        print("Tearing down client on port", LOCAL_PORT)
+        for conn in client_connection_objs:
+            conn.close()
+        for sock in client_sockets:
+            sock.close()
+        local_socket.close()
+        master_socket.close()
 
-    log("Client on port", LOCAL_PORT, "shutdown complete.")
+        log("Client on port", LOCAL_PORT, "shutdown complete.")
+    except Exception as e:
+        with open(f"output.txt", "a") as f:
+            f.write(f"Client on port {LOCAL_PORT} encountered an error: {e}\n")
+        log("Client on port", LOCAL_PORT, "encountered an error:", e)
