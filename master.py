@@ -2,8 +2,10 @@ import pickle
 import struct
 import socket
 import argparse
+import asyncio
 from constants import CLIENT_ID_LIST, CLIENT_PORT_LIST, MASTER_ID, MASTER_PORT, MASTER_IP
-from message import ClientMessage, MasterMessage, MasterMessageType
+from message import ClientMessage, MasterMessageRequest, MasterMessageType
+from master_rpcs import handle_health_check, handle_teardown
 
 def log(*msg):
     if DEBUG_MODE:
@@ -29,20 +31,6 @@ def initialize_master():
     log(f"Master listening on port {MASTER_PORT}...")
 
     return s
-
-# the schema is a 2d list: 
-# - insert 3 A 3 gets parsed into: ["insert", "3", "A", "3"]
-# - that gets appended to the list of instructions
-def parse_from_file(filename):
-    instructions = []
-    with open(filename, 'r') as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                instruction = line.split()
-                instructions.append(instruction)
-    log(f"Parsed {len(instructions)} instructions from {filename}")
-    return instructions
 
 # similar to client.py's establish_connections, but for master
 def establish_connections(master_socket):
@@ -79,81 +67,27 @@ def receive_msg(sock: socket.socket):
 
     return pickle.loads(data)
 
-def emit_to_client(client_socket: socket.socket, message: MasterMessage):
-    pickled_message = pickle.dumps(message)
-    msg_len = struct.pack('!I', len(pickled_message))
-    client_socket.sendall(msg_len + pickled_message)
+INSTRUCTION_STR = """
+1. Health Check — tells a client to blast, then receive successes.
+2. Exit — shuts down the master and all clients.
+Enter instruction: """
 
-def wait_for_success(client_socket: socket.socket):
-    response = receive_msg(client_socket)
-    if response and response.type == MasterMessageType.RELEASE:
-        log(f"Received RELEASE from client {response.src_pid}")
-    else:
-        raise Exception("Expected RELEASE message from client")
-    
-def process_instruction(instruction, connections):
-    command = instruction[0].lower()
-    log("Processing instruction:", instruction)
-    if command == "lookup":
-        perm = int(instruction[1])
-        client_id = int(instruction[2])
-        handle_lookup(perm, client_id, connections)
-    elif command == "insert":
-        perm = int(instruction[1])
-        grade = str(instruction[2]) # TODO: they may change grade to int later
-        client_id = int(instruction[3])
-        handle_insert(perm, grade, client_id, connections)
-    elif command == "dictionary":
-        client_id = int(instruction[1])
-        handle_dictionary(client_id, connections)
-    elif command == "wait":
-        seconds = int(instruction[1])
-        wait(seconds)
-    else:
-        print(f"Unknown instruction: {instruction}")
-        raise Exception("Unknown instruction")
-
-
-### MAIN INSTRUCTION HANDLERS ###
-def handle_lookup(perm: int, client_id: int, connections):
-    pass  # implement lookup logic here
-
-def handle_insert(perm: int, grade: int, client_id: int, connections):
-    payload = {"perm": perm, "grade": grade}
-
-    message = MasterMessage(
-        src_pid=MASTER_ID,
-        dst_pid=client_id,
-        type=MasterMessageType.INSERT,
-        payload=payload
-    )
-
-    log(f"Emitting INSERT message to client {client_id}: {message}")
-    emit_to_client(connections[client_id], message)
-    wait_for_success(connections[client_id])
-    log(f"Finished processing INSERT instruction for client {client_id}")
-
-def handle_dictionary(client_id: int, connections):
-    pass  # implement dictionary logic here
-
-def emit_teardown(connections):
-    for client_id, client_socket in connections.items():
-        message = MasterMessage(
-            src_pid=MASTER_ID,
-            dst_pid=client_id,
-            type=MasterMessageType.TEARDOWN,
-            payload=None
-        )
-        emit_to_client(client_socket, message)
-        log(f"Sent TEARDOWN to client {client_id}")
-
-def wait(seconds: int):
-    pass  # implement wait logic here
+def main_loop():
+    print("Entering main instruction processing loop...\n")
+    while True:
+        user_input = input(INSTRUCTION_STR).strip()
+        print("\n")
+        if user_input == "1":
+            handle_health_check(connections)
+        elif user_input == "2":
+            print("Exiting main loop...\n")
+            break
+        else:
+            print("Invalid instruction. Please try again.\n")
 
 if __name__ == "__main__":
     # Init
     master_socket = initialize_master()
-    instructions = parse_from_file("sbx.txt")
 
     # Establish all necessary connections
     connections = establish_connections(master_socket)
@@ -166,12 +100,11 @@ if __name__ == "__main__":
     # Print saying all connections established
     print("All client connections established with master.\n")
 
-    # main loop to process instructions
-    for instruction in instructions:
-        process_instruction(instruction, connections)
+    # Enter main instruction loop
+    main_loop()
 
     # TEARDOWN
-    emit_teardown(connections)
+    handle_teardown(connections)
     for conn in connections.values():
         conn.close()
     master_socket.close()

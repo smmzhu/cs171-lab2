@@ -1,12 +1,9 @@
 from enum import Enum
 
 class ClientMessageType(Enum):
-    REQUEST = 1
-    RESPONSE = 2
-    ERROR = 3
-    INSERT = 4
-    SUCCESS = 5
-    REGISTER = 6
+    REGISTER = 1
+    HEALTH_CHECK_BLAST = 2
+    HEALTH_CHECK_RESPONSE = 3
 
 class ClientMessage:
     def __init__(self, 
@@ -21,17 +18,16 @@ class ClientMessage:
 
     def __repr__(self):
         return f"ClientMessage(src_pid={self.src_pid}, dst_pid={self.dst_pid}, type={self.type}, payload={self.payload})"
+
+    def __str__(self):
+        return self.__repr__()
     
 class MasterMessageType(Enum):
-    LOOKUP = 1
-    INSERT = 2
-    DICTIONARY = 3
-    WAIT = 4 # LOL this one is useless
-    REGISTER = 5 # without register client ids, master cannot track clients
-    RELEASE = 6 # this is synonymous with success, but it keeps the idiomatic symmetry
-    TEARDOWN = 7
+    TEARDOWN = 1
+    REGISTER = 2
+    HEALTH_CHECK = 3 
 
-class MasterMessage:
+class MasterMessageRequest:
     def __init__(self, 
                  src_pid: int, 
                  dst_pid: int,
@@ -43,4 +39,27 @@ class MasterMessage:
         self.payload = payload
 
     def __repr__(self):
-        return f"MasterMessage(src_pid={self.src_pid}, dst_pid={self.dst_pid}, type={self.type}, payload={self.payload})"
+        return f"MasterMessageRequest(src_pid={self.src_pid}, dst_pid={self.dst_pid}, type={self.type}, payload={self.payload})"
+
+class MasterMessageResponse:
+    def __init__(self, 
+                 src_pid: int, 
+                 dst_pid: int,
+                 type: MasterMessageType,
+                 payload: str): # payloads are serialized, but they can be anything
+        self.src_pid = src_pid
+        self.dst_pid = dst_pid
+        self.type = type
+        self.payload = payload
+
+    def __repr__(self):
+        return f"MasterMessageResponse(src_pid={self.src_pid}, dst_pid={self.dst_pid}, type={self.type}, payload={self.payload})"
+
+PID_TO_PORT = {
+    1: 5001,
+    2: 5002,
+    3: 5003,
+    4: 5004,
+}
+
+PORT_TO_PID = {v: k for k, v in PID_TO_PORT.items()}

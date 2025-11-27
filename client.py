@@ -5,8 +5,9 @@ import struct
 import time
 import select
 
+from client_rpcs import handle_master_health_check, handle_client_health_check, handle_register
 from constants import CLIENT_PORT_LIST, CLIENT_IP, MASTER_PORT, MASTER_ID
-from message import ClientMessage, MasterMessage, MasterMessageType
+from message import ClientMessage, MasterMessageRequest, MasterMessageResponse, MasterMessageType, ClientMessageType
 
 def log(*msg):
     if DEBUG_MODE:
@@ -87,16 +88,6 @@ def establish_master_connection():
     log(f"Connected to master on port {MASTER_PORT}")
     return master_socket
 
-def emit_to_master(master_socket: socket.socket, message: MasterMessage):
-    pickled_message = pickle.dumps(message)
-    msg_len = struct.pack('!I', len(pickled_message))
-    master_socket.sendall(msg_len + pickled_message)
-
-def emit_to_client(client_socket: socket.socket, message: ClientMessage):
-    pickled_message = pickle.dumps(message)
-    msg_len = struct.pack('!I', len(pickled_message))
-    client_socket.sendall(msg_len + pickled_message)
-
 # utility function to receive a complete message
 def recvall(sock: socket.socket, n: int):
     data = bytearray()
@@ -117,13 +108,9 @@ def receive_msg(sock: socket.socket):
     data = recvall(sock, msglen)
     return pickle.loads(data)
 
-
-
-### MAIN INSTRUCTION EMITTER ###
-
 # This controls all the emission and reception of messages
-def main_listener_loop(master_socket: socket.socket, client_sockets: list):
-    sockets_list = [master_socket] + client_sockets
+def main_listener_loop(master_socket: socket.socket, client_sockets_egress: list[socket.socket], client_sockets_ingress: list[socket.socket]):
+    sockets_list = [master_socket] + client_sockets_ingress
 
     while True:
         read_sockets, _, _ = select.select(sockets_list, [], [])
@@ -140,70 +127,39 @@ def main_listener_loop(master_socket: socket.socket, client_sockets: list):
                 notified_socket.close()
                 continue
 
-            # TODO: remove later
-            # for now, just emit back a release message to master
-            if isinstance(message, MasterMessage) and message.type in (MasterMessageType.REGISTER, MasterMessageType.INSERT, MasterMessageType.LOOKUP):
-                log(f"Received MasterMessage from {message.src_pid} of type {message.type}")
-                # Example: emit a RELEASE message back to master
-                release_message = MasterMessage(
-                    src_pid=CLIENT_ID,
-                    dst_pid=MASTER_ID,
-                    type=MasterMessageType.RELEASE,
-                    payload=None
-                )
-                emit_to_master(master_socket, release_message)
-                log(f"Emitted RELEASE message to master from client {CLIENT_ID}")
-
-            # Here you can add logic to handle different types of messages
-            # For example, if it's a MasterMessage of type TEARDOWN, you might want to exit
-            elif isinstance(message, MasterMessage) and message.type == MasterMessageType.TEARDOWN:
+            #TODO: support different master message types as you go
+            if isinstance(message, MasterMessageRequest) and message.type == MasterMessageType.HEALTH_CHECK:
+                handle_master_health_check(master_socket, client_sockets_egress, client_sockets_ingress, message, CLIENT_ID, LOCAL_PORT)
+            elif isinstance(message, ClientMessage) and message.type == ClientMessageType.HEALTH_CHECK_BLAST:
+                handle_client_health_check(master_socket, client_sockets_egress, message, CLIENT_ID, LOCAL_PORT)
+            elif isinstance(message, MasterMessageRequest) and message.type == MasterMessageType.TEARDOWN:
                 return
             else:
                 log("Unknown message type received.")
                 raise Exception("Unknown message type received: " + str(message))
-
-# Upon startup, emit a register message to master
-def emit_register(master_socket: socket.socket):
-    message = MasterMessage(
-        src_pid=CLIENT_ID,
-        dst_pid=MASTER_ID,
-        type=MasterMessageType.REGISTER,
-        payload=CLIENT_ID  # payload is your client id
-    )
-    emit_to_master(master_socket, message)
-
-def emit_release_to_master(master_socket: socket.socket):
-    message = MasterMessage(
-        src_pid=CLIENT_ID,
-        dst_pid=MASTER_ID,
-        type=MasterMessageType.RELEASE,
-        payload=None
-    )
-    emit_to_master(master_socket, message)
 
 if __name__ == "__main__":
     # Init
     local_socket = initialize_client()
 
     # Establish all necessary connections
-    # note that my convention is to emit to servers, which means connection_objs is not gonna be used lol
-    client_sockets, client_connection_objs = establish_client_connections(local_socket)
+    client_sockets_egress, client_sockets_ingress = establish_client_connections(local_socket)
 
     # Establish master connection too
     master_socket = establish_master_connection()
-    emit_register(master_socket)
+    handle_register(master_socket, CLIENT_ID)
 
     # Print saying all connections established
     print("All connections established on port", LOCAL_PORT, "with id:", CLIENT_ID)
 
     # Enter main listener loop
-    main_listener_loop(master_socket, client_sockets)
+    main_listener_loop(master_socket, client_sockets_egress, client_sockets_ingress)
 
     #for now, run proper teardown of all socket and connection objects
     print("Tearing down client on port", LOCAL_PORT)
-    for conn in client_connection_objs:
+    for conn in client_sockets_ingress:
         conn.close()
-    for sock in client_sockets:
+    for sock in client_sockets_egress:
         sock.close()
     local_socket.close()
     master_socket.close()
